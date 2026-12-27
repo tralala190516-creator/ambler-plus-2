@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "gamblerplus",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "name": "Gambler Plus",
   "environment": "client",
   "entrypoints": { "client": ["sk.gamblerplus.GamblerPlus"] },

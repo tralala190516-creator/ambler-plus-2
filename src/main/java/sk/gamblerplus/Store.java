@@ -7,7 +7,7 @@ import java.nio.file.Path;
 import java.util.Properties;
 import net.minecraft.client.Minecraft;
 
-/** Ulozenie cisel na disk, aby prezili restart hry. */
+/** Saves the numbers to disk so they survive a restart. */
 public final class Store {
     private Store() { }
 
@@ -32,13 +32,14 @@ public final class Store {
         p.setProperty("prize", Plus.prize);
         p.setProperty("channel", Plus.channel);
         p.setProperty("game", Plus.game());
+        p.setProperty("mcmmoStart", String.valueOf(Plus.mcmmoStartTime()));
         try {
             Files.createDirectories(file().getParent());
             try (OutputStream out = Files.newOutputStream(file())) {
                 p.store(out, "Gambler+");
             }
         } catch (Exception e) {
-            // ked sa ulozenie nepodari, mod funguje dalej bez neho
+            // saving failed, the mod keeps working without it
         }
     }
 

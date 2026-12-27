@@ -1,6 +1,6 @@
 package sk.gamblerplus;
 
-/** Casovac efektu po vyhre (3 sekundy). */
+/** Timer for the win effect (3 seconds). */
 public final class Win {
     private static long start;
     private static boolean running;
@@ -27,7 +27,7 @@ public final class Win {
         return running && Plus.now() - start < 3000;
     }
 
-    /** Volane kazdy tik, aby konfety plynuli. */
+    /** Called every tick so the confetti keeps flowing. */
     public static void update() {
         Anim.confettiTick();
     }

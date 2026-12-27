@@ -16,16 +16,16 @@ import java.util.Set;
 import java.util.function.LongSupplier;
 import javax.net.ssl.SSLSocketFactory;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 
-/** Stav modu: chat, aukcie a giveaway. Bezi dalej aj ked zavries GUI. */
+/** Mod state: chat, auctions and giveaways. Keeps running when the GUI is closed. */
 public final class Plus {
-    public enum Tab { SESSIONS, TRACKER, TOOLS, AUCTIONS, GIVEAWAYS }
+    public enum Tab { SESSIONS, PAY, TRACKER, TOOLS, AUCTIONS, GIVEAWAYS }
     public enum Source { MANUAL, TWITCH }
 
-    // ---- Sessions (profit a tracker) ----
+    // ---- Sessions ----
     public static volatile int wins, losses;
     public static volatile long biggestWin, biggestLoss;
-    public static volatile String log = "zatial nic";
 
     // ---- Auction ----
     public static volatile String item = "Diamond Sword", minBid = "1000000", buyNow = "5000000", minutes = "5";
@@ -35,10 +35,10 @@ public final class Plus {
     public static volatile boolean auctionLive;
 
     // ---- Giveaway ----
-    public static final String[] GAMES = {"Escape the Police", "Spin the Wheel"};
+    public static final String[] GAMES = {"Escape the Police", "Spin the Wheel", "Zombie Apocalypse"};
     public static volatile int gameIndex;
     public static volatile int duration = 60;
-    public static volatile String prize = "1 000 000";
+    public static volatile String prize = "1000000";
     public static final Set<String> players = new LinkedHashSet<>();
     public static volatile String winner = "";
     public static volatile long start;
@@ -46,11 +46,19 @@ public final class Plus {
 
     // ---- Chat ----
     public static volatile Source source = Source.MANUAL;
-    public static volatile String channel = "", status = "Nepripojene";
+    public static volatile String channel = "", status = "Not connected";
     private static volatile Socket socket;
     private static volatile int session;
     private static final Random RANDOM = new Random();
     public static LongSupplier clock = System::currentTimeMillis;
+
+    // ---- McMMO style timer ----
+    private static volatile long mcmmoStart;
+    private static final long MCMMO_MS = 30000L;
+    private static final String[] MCMMO_TIPS = {
+        "Pay first, then swing", "Use /pay 1 to keep the log clean",
+        "Ask for the pay screenshot", "Short names pay faster"
+    };
 
     private Plus() { }
 
@@ -60,28 +68,48 @@ public final class Plus {
 
     public static long seed() { return start * 31L + gameIndex * 7L; }
 
-    /** Pripise zisk a zapise ho do trackera. */
+    /** Adds profit and writes it to the tracker. */
     public static void earn(long amount, String what, String who) {
         Tracker.add(what, who, amount, true);
         sync();
         Store.save();
     }
 
-    /** Pripise stratu a zapise ju do trackera. */
+    /** Adds a loss and writes it to the tracker. */
     public static void lose(long amount, String what) {
         Tracker.add(what, "-", amount, false);
         sync();
         Store.save();
     }
 
-    /** Prepise pohodlne polia z trackera, aby ich obrazovka mohla citat. */
     private static void sync() {
         wins = Tracker.wins;
         losses = Tracker.losses;
         biggestWin = Tracker.biggest;
         biggestLoss = Tracker.biggestLoss;
-        log = Tracker.streakText();
     }
+
+    /** Sends a line into the player's own chat. */
+    public static void message(String text) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null) mc.player.sendSystemMessage(Component.literal("[Gambler+] " + text));
+    }
+
+    // ---- McMMO timer ----
+
+    public static void mcmmoStart() {
+        mcmmoStart = now();
+        Store.save();
+    }
+
+    public static long mcmmoStartTime() { return mcmmoStart; }
+
+    public static long mcmmoLeft() {
+        long left = MCMMO_MS - (now() - mcmmoStart);
+        return Math.max(0, left);
+    }
+
+    public static String mcmmoTip() { return MCMMO_TIPS[(int) (now() / 10000 % MCMMO_TIPS.length)]; }
 
     // ---- auction ----
 
@@ -135,7 +163,6 @@ public final class Plus {
         Win.start();
     }
 
-    /** Cena z pola Prize; ked tam nie je cislo, berie sa nula. */
     public static long prizeValue() {
         String digits = prize.replaceAll("[^0-9]", "");
         return digits.isEmpty() ? 0 : Long.parseLong(digits);
@@ -164,7 +191,7 @@ public final class Plus {
         if (live && now() - start >= duration * 1000L) finish();
     }
 
-    /** Riadok z chatu. */
+    /** One chat line. */
     public static void onChat(String user, String text) {
         String message = text.trim();
         String lower = message.toLowerCase();
@@ -187,8 +214,14 @@ public final class Plus {
             winner = topBidder;
             auctionLive = false;
             playAuction();
-            Win.start();
+            return;
         }
+        if (lower.startsWith("!mctimer") || lower.startsWith("!mcmmo")) {
+            mcmmoStart();
+            message("McMMO timer started");
+            return;
+        }
+        Pay.fromChat(user, message);
     }
 
     // ---- chat ----
@@ -196,12 +229,12 @@ public final class Plus {
     public static void reconnect() {
         String name = channel.trim().toLowerCase().replaceAll("[^a-z0-9_]", "");
         if (name.isEmpty()) {
-            status = "Zadaj meno kanala";
+            status = "Enter a channel name";
             return;
         }
         close();
         int my = ++session;
-        status = "Pripajam...";
+        status = "Connecting...";
         Thread thread = new Thread(() -> run(name, my), "gambler-plus-chat");
         thread.setDaemon(true);
         thread.start();
@@ -211,7 +244,7 @@ public final class Plus {
         try {
             if (socket != null) socket.close();
         } catch (IOException ignored) {
-            // zatvarame, chyba nie je dolezita
+            // closing, nothing to report
         }
     }
 
@@ -229,7 +262,7 @@ public final class Plus {
                     out.flush();
                     continue;
                 }
-                if (line.contains(" JOIN #")) status = "Pripojene: " + channel;
+                if (line.contains(" JOIN #")) status = "Connected: " + channel;
                 int msg = line.indexOf(" PRIVMSG #");
                 int bang = line.indexOf('!');
                 int textStart = msg < 0 ? -1 : line.indexOf(" :", msg);
@@ -238,9 +271,9 @@ public final class Plus {
                 String body = line.substring(textStart + 2);
                 Minecraft.getInstance().execute(() -> onChat(user, body));
             }
-            if (my == session) status = "Odpojene";
+            if (my == session) status = "Disconnected";
         } catch (IOException e) {
-            if (my == session) status = "Chyba pripojenia";
+            if (my == session) status = "Connection error";
         }
     }
 }
