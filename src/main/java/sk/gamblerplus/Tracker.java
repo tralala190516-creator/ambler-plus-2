@@ -5,12 +5,12 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 
-/** Tracker: historia kolies, win streak a celkove cisla. */
+/** Tracker: round history, win streak and totals. */
 public final class Tracker {
     private static final int MAX = 40;
     private static final Deque<Row> HISTORY = new ArrayDeque<>();
 
-    /** Jedno kolo alebo aukcia. */
+    /** One round or auction. */
     public static class Row {
         public final String what;
         public final String who;
@@ -36,7 +36,6 @@ public final class Tracker {
 
     private Tracker() { }
 
-    /** Riadok do historie plus prepocitanie streaku. */
     public static synchronized void add(String what, String who, long amount, boolean won) {
         rounds++;
         if (won) {
@@ -56,15 +55,11 @@ public final class Tracker {
     }
 
     public static synchronized void auction(String item, String who, long price) {
-        add("Aukcia: " + item, who, price, true);
+        add("Auction: " + item, who, price, true);
     }
 
     public static synchronized void giveaway(String game, String who, long prize) {
         add(game, who, prize, true);
-    }
-
-    public static synchronized void loseRound(String game, long amount) {
-        add(game, "-", amount, false);
     }
 
     public static synchronized List<Row> history() {
@@ -83,13 +78,13 @@ public final class Tracker {
         biggestLoss = 0;
     }
 
-    /** Text pre streak, napriklad "3 vyhry v rade" alebo "2 prehry v rade". */
+    /** Text for the streak, e.g. "3 wins in a row". */
     public static String streakText() {
         int s = streak;
-        if (s == 0) return "ziadna seria";
-        if (s > 0) return s + (s == 1 ? " vyhra v rade" : " vyhry v rade");
+        if (s == 0) return "no streak";
+        if (s > 0) return s + (s == 1 ? " win in a row" : " wins in a row");
         int n = -s;
-        return n + (n == 1 ? " prehra v rade" : " prehry v rade");
+        return n + (n == 1 ? " loss in a row" : " losses in a row");
     }
 
     public static int streakColor() {

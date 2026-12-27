@@ -2,15 +2,15 @@ package sk.gamblerplus;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
-/** Animacie hier a efekt po vyhre. */
+/** Animated games and the win effect. */
 public final class Anim {
     private static final List<Piece> CONFETTI = new ArrayList<>();
     private static final int[] COLORS = {0xFFFFD700, 0xFFFF5555, 0xFF55FF55, 0xFF55AAFF, 0xFFFF55FF, 0xFFFFFFFF};
-    private static final Random RANDOM = new Random();
+    private static final String[] MOBS = {"Zombie", "Husk", "Drowned", "Skeleton", "Creeper", "Witch", "Spider", "Pillager"};
+    private static final java.util.Random RANDOM = new java.util.Random();
     private static long confettiStart;
     private static long lastFrame;
     private static boolean confetti;
@@ -22,20 +22,21 @@ public final class Anim {
 
     private Anim() { }
 
-    /** 0..1, ako daleko je animacia. */
+    /** 0..1, how far the animation is. */
     public static float t() { return Plus.progress(); }
 
     public static void render(GuiGraphicsExtractor g, Font font, int width, int height) {
         int cx = width / 2;
         List<String> names = new ArrayList<>(Plus.players);
         if (names.isEmpty()) {
-            g.centeredText(font, "Cakam na hracov - napis !join do chatu", cx, height / 2, 0xFFFFFFFF);
+            g.centeredText(font, "Waiting for players - type !join in chat", cx, height / 2, 0xFFFFFFFF);
             return;
         }
         long seed = Plus.seed();
         int win = pick(names.size(), seed);
         if (Plus.game().equals("Escape the Police")) police(g, font, width, height, names, win);
-        else wheel(g, font, width, height, cx, height / 2, names, win);
+        else if (Plus.game().equals("Spin the Wheel")) wheel(g, font, width, height, cx, height / 2, names, win);
+        else zombie(g, font, width, height, cx, height / 2, names, win, seed);
     }
 
     private static void police(GuiGraphicsExtractor g, Font font, int width, int height, List<String> names, int winner) {
@@ -48,14 +49,14 @@ public final class Anim {
             int x = cx + (int) (Math.cos(a) * radius);
             int y = cy + (int) (Math.sin(a) * radius * 0.8);
             boolean caught = i != winner && t > 0.35 + i * 0.05;
-            tile(g, font, names.get(i), caught ? "zatceny" : "uteka", x, y, caught ? 0xAAFF3333 : 0xAA33AA33);
+            tile(g, font, names.get(i), caught ? "caught" : "running", x, y, caught ? 0xAAFF3333 : 0xAA33AA33);
         }
         for (int i = 0; i < 10; i++) {
             double a = 2 * Math.PI * i / 10;
             double radius = Math.min(cx, cy) * (1.05 - t * 0.6);
-            tile(g, font, "Policajt", "", cx + (int) (Math.cos(a) * radius), cy + (int) (Math.sin(a) * radius * 0.8), 0xAA3355FF);
+            tile(g, font, "Police", "", cx + (int) (Math.cos(a) * radius), cy + (int) (Math.sin(a) * radius * 0.8), 0xAA3355FF);
         }
-        g.centeredText(font, "Obkolesenie: " + (int) (t * 100) + "%", cx, height - 48, 0xFFFFFFFF);
+        g.centeredText(font, "Closing in: " + (int) (t * 100) + "%", cx, height - 48, 0xFFFFFFFF);
     }
 
     private static void wheel(GuiGraphicsExtractor g, Font font, int width, int height, int cx, int cy,
@@ -74,7 +75,43 @@ public final class Anim {
             g.text(font, names.get(i), x - w + 6, y + 1, 0xFFFFFFFF);
         }
         g.centeredText(font, names.get(active), cx, cy, 0xFFFFFF55);
-        g.centeredText(font, "Hracov: " + n, cx, height - 48, 0xFFFFFFFF);
+        g.centeredText(font, "Players: " + n, cx, height - 48, 0xFFFFFFFF);
+    }
+
+    /** Zombie Apocalypse: the horde closes in on every player. */
+    private static void zombie(GuiGraphicsExtractor g, Font font, int width, int height, int cx, int cy,
+                               List<String> names, int winner, long seed) {
+        float t = t();
+        g.centeredText(font, "ZOMBIE APOCALYPSE", cx, 20, 0xFF55FF55);
+        Zombie[] horde = new Zombie[20];
+        for (int i = 0; i < horde.length; i++) {
+            Zombie z = new Zombie();
+            z.x = (pick(200, seed + i * 17) - 100) / 100f;
+            z.y = (pick(200, seed + i * 31) - 100) / 100f;
+            z.speed = 0.30f + pick(60, seed + i * 7) / 100f;
+            z.kind = MOBS[pick(MOBS.length, seed + i * 3)];
+            horde[i] = z;
+        }
+        for (int i = 0; i < names.size(); i++) {
+            double a = 2 * Math.PI * i / Math.max(1, names.size());
+            double radius = Math.min(cx, cy) * (0.9 - t * 0.65);
+            int x = cx + (int) (Math.cos(a) * (cx - 40) * (1 - t * 0.35));
+            int y = cy + (int) (Math.sin(a) * (cy - 40) * 0.8 * (1 - t * 0.35));
+            boolean eaten = i != winner && t > 0.30 + i * 0.06;
+            tile(g, font, names.get(i), eaten ? "eaten" : "surviving", x, y, eaten ? 0xAAFF3333 : 0xAA33AA33);
+            Zombie z = horde[i % horde.length];
+            float px = z.x * (1 - t * z.speed) + (float) Math.sin(t * 9 + i) * 0.12f;
+            float py = z.y * (1 - t * z.speed);
+            int zx = cx + (int) (px * radius * 1.2);
+            int zy = cy + (int) (py * radius);
+            tile(g, font, z.kind, "", zx, zy, 0xAA55AA33);
+        }
+        g.centeredText(font, "Horde closing in: " + (int) (t * 100) + "%", cx, height - 48, 0xFFFFFFFF);
+    }
+
+    private static class Zombie {
+        float x, y, speed;
+        String kind;
     }
 
     private static void tile(GuiGraphicsExtractor g, Font font, String name, String state, int x, int y, int color) {
@@ -90,7 +127,7 @@ public final class Anim {
         return 0xFF000000 | ((60 + (h & 0x7F)) << 16) | ((60 + ((h >> 8) & 0x7F)) << 8) | (60 + ((h >> 16) & 0x7F));
     }
 
-    /** Nahodne cislo 0..n-1 pre dane semeno (rovnake pre vsetkych divakov). */
+    /** Random 0..n-1 from a seed (same for every viewer). */
     public static int pick(int n, long seed) {
         long x = seed * 6364136223846793005L + 1442695040888963407L;
         x ^= x >>> 33;
@@ -99,7 +136,7 @@ public final class Anim {
         return (int) Math.floorMod(x, Math.max(1, n));
     }
 
-    // ---- konfety a vyherca ----
+    // ---- confetti and winner ----
 
     public static void confettiStart() {
         CONFETTI.clear();
@@ -143,7 +180,9 @@ public final class Anim {
         }
     }
 
-    /** Konfety a zvacsene blikajuce meno vyhercu. */
+    public static boolean confettiOn() { return confetti; }
+
+    /** Confetti and the scaled, blinking winner name. */
     public static void banner(GuiGraphicsExtractor g, Font font, int width, int height, String winner) {
         float p = Win.progress();
         if (p >= 1 || winner.isEmpty()) return;
@@ -159,7 +198,7 @@ public final class Anim {
         g.pose().pushMatrix();
         g.pose().translate(cx, cy);
         g.pose().scale(scale, scale);
-        g.centeredText(font, "VYHRAL: " + winner, 0, 0, color);
+        g.centeredText(font, "WINNER: " + winner, 0, 0, color);
         g.pose().popMatrix();
     }
 }
