@@ -28,16 +28,49 @@ public final class Pay {
 
     private Pay() { }
 
-    /** Chat hlasi pay: "X payed you 5000000" alebo "X sent you 5m". */
+    /**
+     * Rozpozna pay z chatu. Server pise napriklad:
+     *   You received $1 from Marekxnex
+     *   Marekxnex payed you $1
+     *   Marekxnex sent you 5m
+     * Hrac je vzdy ten, kto paynul; mod ho da do fronty a ponukne W / L.
+     */
     public static synchronized boolean fromChat(String user, String message) {
         String lower = message.toLowerCase();
-        boolean looksLikePay = (lower.contains("pay") || lower.contains("sent"))
-                && (lower.contains("you") || lower.contains("me"));
-        if (!looksLikePay) return false;
+        boolean got = lower.contains("received") || lower.contains("recieved")
+                || lower.contains("payed") || lower.contains("paid")
+                || lower.contains("sent") || lower.contains("pay");
+        boolean aboutMe = lower.contains("you") || lower.contains("me") || lower.contains("$");
+        if (!got || !aboutMe) return false;
+
+        String who = payer(message, user);
         long amount = amountOf(lower);
-        PENDING.add(new Entry(user, amount, message.trim(), Plus.now()));
+        PENDING.add(new Entry(who, amount, message.trim(), Plus.now()));
         if (current == null) current = PENDING.get(PENDING.size() - 1);
+        // hned do chatu: kto paynul a kolko, aby sa dalo rozhodnut
+        Plus.message("PAY: " + who + " $" + amount + "   W = verify   W again = L (lose)");
         return true;
+    }
+
+    /** Meno platiaceho: "from Marekxnex" alebo "Marekxnex payed you". */
+    private static String payer(String message, String fallback) {
+        String lower = message.toLowerCase();
+        int from = lower.indexOf(" from ");
+        if (from >= 0) {
+            String rest = message.substring(from + 6).trim();
+            int space = rest.indexOf(' ');
+            String name = space < 0 ? rest : rest.substring(0, space);
+            name = name.replaceAll("[^A-Za-z0-9_]", "");
+            if (!name.isEmpty()) return name;
+        }
+        int payed = lower.indexOf(" payed");
+        if (payed < 0) payed = lower.indexOf(" paid");
+        if (payed < 0) payed = lower.indexOf(" sent");
+        if (payed > 0) {
+            String name = message.substring(0, payed).replaceAll("[^A-Za-z0-9_]", "");
+            if (!name.isEmpty()) return name;
+        }
+        return fallback;
     }
 
     /** Rucne pridanie, ked niekto payne mimo chatu. */
@@ -70,18 +103,19 @@ public final class Pay {
     /** Stlacenie W: NEW -> VERIFIED, VERIFIED -> LOSE. */
     public static synchronized String press() {
         if (current == null) {
-            if (PENDING.isEmpty()) return "Nikto ti nepaynul";
+            if (PENDING.isEmpty()) return "Nothing to verify";
             current = PENDING.get(PENDING.size() - 1);
         }
         if (current.state == State.NEW) {
             current.state = State.VERIFIED;
-            Plus.earn(current.amount, "Pay od " + current.who, current.who);
-            return "VERIFIED: " + current.who + " paynul " + current.amount;
+            Plus.earn(current.amount, "Pay from " + current.who, current.who);
+            return "W - VERIFIED: " + current.who + " $" + current.amount;
         }
         current.state = State.LOSE;
-        Plus.lose(current.amount, "Pay LOSE: " + current.who);
+        Plus.lose(current.amount, "Pay L: " + current.who);
+        String who = current.who;
         current = null;
-        return "LOSE: oznacene ako neplatne";
+        return "L - LOSE: " + who + " marked as invalid";
     }
 
     public static synchronized Entry current() {
